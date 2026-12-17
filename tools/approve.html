@@ -1,0 +1,242 @@
+<!doctype html>
+<!--
+  Mint Guard: approve a drop with your own wallet (Milestone 5, testnet).
+
+  The bot serves this file, exactly as it is here (src/approval-server.mjs):
+  on your own computer only, or on a server through its https:// address. It loads nothing from anywhere else and has no
+  libraries, so it can be read in full below.
+
+  It shows the approval in plain words, asks your wallet to sign it as typed
+  data (your wallet shows the same fields), and sends back only the signature.
+  Signing an approval sends no transaction and costs nothing. It lets your
+  guard mint this one drop, within these limits, and nothing else.
+  It never asks for a private key or seed phrase.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mint Guard: approve a drop</title>
+<style>
+  :root { color-scheme: light dark; --ok: #1a7f37; --bad: #cf222e; --muted: #6e7781; }
+  body { font: 15px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.4rem; margin-bottom: .25rem; }
+  h2 { font-size: 1.05rem; margin: 1.6rem 0 .4rem; }
+  p.note { color: var(--muted); margin-top: 0; }
+  button { font: inherit; padding: .45rem 1rem; margin: .6rem .5rem 0 0; cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: .5; }
+  .status { margin: .6rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; vertical-align: top; padding: .4rem .6rem .4rem 0; border-bottom: 1px solid color-mix(in srgb, var(--muted) 35%, transparent); }
+  th { font-weight: 600; width: 11rem; }
+  td { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<h1>Approve a drop</h1>
+<p class="note">Nothing is sent or spent now. Your signature lets your guard mint this one drop, within these limits.</p>
+<div id="load" class="status">Loading…</div>
+<div id="main" hidden>
+  <table><tbody id="rows"></tbody></table>
+  <p class="note">Your wallet will show these same values. Check that they match before you sign. This page never asks for a private key or seed phrase.</p>
+  <button id="connect">Connect wallet</button>
+  <button id="switch" hidden>Switch to Robinhood Chain testnet</button>
+  <button id="sign" disabled>Approve and sign</button>
+  <div id="status" class="status"></div>
+</div>
+<script id="logic">
+// ---- page logic (tested by test/approval.test.mjs) ----------------------------
+"use strict";
+var CHAIN = {
+  id: 46630,
+  hex: "0xb626",
+  name: "Robinhood Chain testnet",
+  add: {
+    chainId: "0xb626",
+    chainName: "Robinhood Chain testnet",
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+    rpcUrls: ["https://rpc.testnet.chain.robinhood.com"],
+    blockExplorerUrls: ["https://explorer.testnet.chain.robinhood.com"],
+  },
+};
+var FIELDS = "guard,nftContract,dropSlug,quantity,maxPricePerNftWei,notBefore,notAfter,id";
+
+function formatEth(wei) {
+  var s = BigInt(wei).toString().padStart(19, "0");
+  var frac = s.slice(-18).replace(/0+$/, "");
+  return s.slice(0, -18) + (frac ? "." + frac : "");
+}
+
+function formatTime(s) {
+  var d = new Date(Number(s) * 1000);
+  return d.toLocaleString() + " (" + d.toISOString().slice(0, 16).replace("T", " ") + " UTC)";
+}
+
+// Everything in the table comes from the typed data itself, so what you read
+// is what you sign. Refuses typed data that is anything but a testnet mint approval.
+function describe(a) {
+  var t = a.typedData;
+  var m = t.message;
+  if (t.primaryType !== "MintApproval" || t.domain.name !== "Mint Guard" || t.domain.version !== "2" || t.domain.chainId !== CHAIN.id) throw new Error("This isn't a Mint Guard approval for " + CHAIN.name + ".");
+  if (Object.keys(m).join(",") !== FIELDS || t.types.MintApproval.map(function (f) { return f.name; }).join(",") !== FIELDS) throw new Error("This approval has unexpected fields.");
+  var already = BigInt(m.quantity) - BigInt(a.quantity);
+  return [
+    ["Chain", CHAIN.name + " (" + CHAIN.id + ")"],
+    ["Your WL wallet", a.wallet],
+    ["NFT contract", m.nftContract],
+    ["Drop name", a.name + " (chosen by the contract's owner; anyone can copy a name)"],
+    ["How many", a.quantity + " now" + (already > 0n ? ". Your wallet already minted " + already + ", so the approval says " + m.quantity + " in total" : "")],
+    ["Most you'll pay", formatEth(m.maxPricePerNftWei) + " ETH each, " + formatEth(BigInt(m.maxPricePerNftWei) * BigInt(a.quantity)) + " ETH in all, plus gas"],
+    ["Valid from", formatTime(m.notBefore)],
+    ["Valid until", formatTime(m.notAfter)],
+    ["Your guard", m.guard],
+    ["Drop slug", m.dropSlug],
+    ["Approval number", m.id],
+  ];
+}
+
+// Why this wallet can't sign now, or null.
+function walletProblem(chainId, account, wallet) {
+  var n = Number(chainId);
+  if (n !== CHAIN.id) return "Your wallet is on a different chain (" + n + "). Switch it to " + CHAIN.name + " (" + CHAIN.id + ") to sign.";
+  if (!account) return "Connect your WL wallet.";
+  if (account.toLowerCase() !== wallet.toLowerCase()) return "The connected account is " + account + ", but this approval must be signed by " + wallet + ". Switch accounts in your wallet.";
+  return null;
+}
+
+// What to say when the wallet refuses a request. Code 4100: the wallet hasn't
+// given this page permission, for example only for the chain it was on before.
+function walletError(err, denials) {
+  if (err && err.code === 4001) return "You cancelled it in your wallet. Nothing was signed.";
+  if (err && err.code === 4100) {
+    return "Your wallet hasn't given this page permission to do that yet. Nothing was signed. Click Connect wallet again and accept in your wallet, then approve."
+      + (denials > 1 ? " If it keeps happening: in your wallet, select " + CHAIN.name + ", disconnect this site, then click Connect wallet here." : "");
+  }
+  return (err && err.message) || "Something went wrong.";
+}
+</script>
+<script id="ui">
+// ---- wiring (text only: nothing is ever put into the page as HTML) ------------
+"use strict";
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var code = location.hash.slice(1);
+  history.replaceState(null, "", location.pathname); // keep the one-time code out of the address bar and history
+  var provider = null;
+  var approval = null;
+  var connected = false;
+  var finished = false;
+  var denials = 0; // times the wallet said this page has no permission
+  var askAfresh = false;
+  function say(el, text, good) {
+    el.textContent = text;
+    el.className = "status " + (good === true ? "ok" : good === false ? "bad" : "");
+  }
+  async function post(path, body) {
+    var res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    var out = await res.json();
+    if (!res.ok) throw new Error(out.error);
+    return out;
+  }
+  // Prefer MetaMask when several wallets are installed (EIP-6963).
+  window.addEventListener("eip6963:announceProvider", function (e) {
+    if (e.detail && e.detail.info && e.detail.info.rdns === "io.metamask") use(e.detail.provider);
+  });
+  function use(p) {
+    if (provider === p) return;
+    provider = p;
+    if (p.on) {
+      p.on("chainChanged", function () { refresh(); });
+      p.on("accountsChanged", function () { refresh(); });
+    }
+  }
+  async function check() {
+    var chainId = await provider.request({ method: "eth_chainId" });
+    var accounts = await provider.request({ method: "eth_accounts" });
+    return { account: accounts[0], wrongChain: Number(chainId) !== CHAIN.id, problem: walletProblem(chainId, accounts[0], approval.wallet) };
+  }
+  async function refresh() {
+    if (finished || !connected) return;
+    var c = await check();
+    if (finished) return;
+    $("sign").disabled = !!c.problem;
+    $("switch").hidden = !c.wrongChain;
+    say($("status"), c.problem ? "✗ " + c.problem : "✓ Connected: " + c.account + " on " + CHAIN.name + ". Ready to sign.", !c.problem);
+  }
+  function failed(err) {
+    if (err && err.code === 4100) {
+      denials++;
+      askAfresh = true;
+      connected = false; // until the user connects again
+      $("sign").disabled = true;
+    }
+    say($("status"), "✗ " + walletError(err, denials), false);
+  }
+  $("connect").addEventListener("click", async function () {
+    if (!provider && window.ethereum) use(window.ethereum);
+    if (!provider) { say($("status"), "✗ No wallet found. Open this link in the browser where MetaMask is installed.", false); return; }
+    try {
+      if (askAfresh) {
+        askAfresh = false;
+        // Drop the old permission first, or the wallet just returns it without asking.
+        try { await provider.request({ method: "wallet_revokePermissions", params: [{ eth_accounts: {} }] }); } catch (err) { /* not every wallet has this */ }
+      }
+      await provider.request({ method: "eth_requestAccounts" });
+      connected = true;
+      await refresh();
+    } catch (err) { failed(err); }
+  });
+  $("switch").addEventListener("click", async function () {
+    var toChain = { method: "wallet_switchEthereumChain", params: [{ chainId: CHAIN.hex }] };
+    try {
+      try {
+        await provider.request(toChain);
+      } catch (err) {
+        if (err.code !== 4902 && !(err.data && err.data.originalError && err.data.originalError.code === 4902)) throw err;
+        await provider.request({ method: "wallet_addEthereumChain", params: [CHAIN.add] }); // your wallet doesn't know this chain yet
+        await provider.request(toChain); // adding it may not let this page use it; this asks
+      }
+      await refresh();
+    } catch (err) { failed(err); }
+  });
+  $("sign").addEventListener("click", async function () {
+    $("sign").disabled = true;
+    try {
+      var c = await check(); // again, right before signing
+      if (c.problem) { await refresh(); return; }
+      say($("status"), "Check the values in your wallet, then sign there…");
+      var signature = await provider.request({ method: "eth_signTypedData_v4", params: [c.account, JSON.stringify(approval.typedData)] });
+      var after = await check();
+      if (after.problem) throw new Error(after.problem + " The signature was not sent.");
+      finished = true; // the code works once, whatever the answer
+      $("connect").disabled = true;
+      await post("/api/sign", { code: code, signature: signature });
+      say($("status"), "✓ Approved. You can close this page; the bot will confirm in Telegram.", true);
+    } catch (err) {
+      failed(err);
+      if (!finished && connected) $("sign").disabled = false;
+    }
+  });
+  (async function () {
+    try {
+      if (!code) throw new Error("This link is incomplete, or the page was reloaded. Send the bot /approve with your drop number for a new one.");
+      approval = await post("/api/approval", { code: code });
+      describe(approval).forEach(function (r) {
+        var tr = document.createElement("tr");
+        var th = document.createElement("th");
+        var td = document.createElement("td");
+        th.textContent = r[0];
+        td.textContent = r[1];
+        tr.append(th, td);
+        $("rows").append(tr);
+      });
+      $("load").hidden = true;
+      $("main").hidden = false;
+      window.dispatchEvent(new Event("eip6963:requestProvider"));
+    } catch (err) { say($("load"), "✗ " + err.message, false); }
+  })();
+})();
+</script>
+</body>
+</html>

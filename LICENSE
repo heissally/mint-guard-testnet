@@ -1,0 +1,43 @@
+Mint Guard: source-available license (all rights reserved)
+
+Copyright (c) 2026 Salami Sally. All rights reserved.
+
+This software, including its source code, Lit Actions, scripts, Telegram bot,
+approval page and documentation (together, "Mint Guard"), is made available
+for reading only. No rights are granted except the ones written below.
+
+You may:
+
+  1. Read Mint Guard's source code, to review it, audit it and understand how
+     Mint Guard works.
+
+  2. Verify that the published Lit Action fingerprints (CIDs) match this
+     code, using the tool included for that purpose, unmodified and only for
+     that check. That tool is `npm run cid`.
+
+You may not, without my prior written permission:
+
+  - copy (except as needed to do 1 and 2 above), modify, merge, publish,
+    distribute, sublicense or sell Mint Guard or any part of it, including
+    the Lit Actions;
+  - run, host or deploy your own copy of Mint Guard or any part of it; or
+  - use Mint Guard for any private, internal, commercial or non-commercial
+    purpose other than 1 and 2 above.
+
+To ask for permission, contact me:
+
+  GitHub: @heissally
+  Email:  salamiademola73@gmail.com
+
+This license covers every version of Mint Guard in this repository, including
+earlier commits, whatever license file those commits contain.
+
+Third-party software that Mint Guard uses (for example ethers) is covered by
+its own license, not by this one.
+
+MINT GUARD IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH MINT GUARD OR THE USE OF OR OTHER DEALINGS IN MINT GUARD.

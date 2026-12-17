@@ -1,0 +1,29 @@
+# Secrets: never commit these
+.env
+.env.*
+!.env.example
+
+# The database (users, wallet addresses, mint history)
+data/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Signed transactions and timing output from our scripts (contain wallet addresses)
+out/
+
+# Generated per-user guards (contain owner wallet addresses)
+guards/
+
+# Private planning notes
+PROJECT_BRIEF.md
+
+# Dependencies and OS files
+node_modules
+.DS_Store

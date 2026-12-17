@@ -1,0 +1,21 @@
+# Milestone 7: HTTPS for the approval page. Caddy gets and renews the
+# certificate by itself, and sends plain HTTP visitors to HTTPS.
+# server/setup.sh puts the page's real name in place of PAGE_NAME.
+# No access log: it would hold visitors' IP addresses.
+{
+	# Nothing on this server may change Caddy's settings while it runs.
+	admin off
+}
+
+PAGE_NAME {
+	@page path /approve /api/approval /api/sign
+	handle @page {
+		request_body {
+			max_size 4KB
+		}
+		reverse_proxy 127.0.0.1:8787
+	}
+	handle {
+		respond "Not found" 404
+	}
+}

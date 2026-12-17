@@ -1,0 +1,231 @@
+<!doctype html>
+<!--
+  Mint Guard: encrypt your wallet key for your guard.
+
+  THIS FILE IS THE TEMPLATE. `npm run page:build` makes tools/encrypt-key.html
+  from it, with ethers embedded and the security policy filled in.
+
+  What the page does (docs/milestone-3-design.md, "Redesign: option D"):
+  you paste your guard's details (from the bot) and your WL wallet's private
+  key. The page checks the key belongs to the wallet the guard was built for,
+  encrypts it so only that guard's exact code can open it inside Lit, and
+  shows the encrypted blob. Only the blob is sent to the bot.
+
+  It makes no network requests: the security policy below blocks them all
+  (connect-src 'none', no images, no forms, no outside scripts). It stores
+  nothing. It clears the key from the page as soon as it has encrypted it.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="__CSP__">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mint Guard: encrypt your wallet key</title>
+<style>
+  :root { color-scheme: light dark; --ok: #1a7f37; --bad: #cf222e; --muted: #6e7781; }
+  body { font: 15px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.4rem; margin-bottom: .25rem; }
+  h2 { font-size: 1.05rem; margin: 1.6rem 0 .4rem; }
+  p.note { color: var(--muted); margin-top: 0; }
+  textarea, input { width: 100%; box-sizing: border-box; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; padding: .5rem; }
+  textarea { min-height: 7rem; resize: vertical; }
+  button { font: inherit; padding: .45rem 1rem; margin-top: .6rem; cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: .5; }
+  .status { margin: .4rem 0 0; white-space: pre-wrap; word-break: break-all; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  .box { border: 1px solid var(--muted); border-radius: 6px; padding: .6rem .8rem; margin-top: .6rem; }
+  code { word-break: break-all; }
+</style>
+</head>
+<body>
+<h1>Mint Guard: encrypt your wallet key</h1>
+<p class="box"><strong class="bad">Testnet only. Unaudited. Not for real funds.</strong> Use only a throwaway wallet that has never held anything of value. Never paste the key of a wallet you care about.</p>
+<p class="note">This page works offline and sends nothing anywhere. It encrypts your key so that only your own guard can open it, inside Lit's secure hardware. For extra care, turn off Wi-Fi before you paste your key, and close this tab when you're done.</p>
+
+<div id="support" class="status" role="alert"></div>
+
+<h2>1. Your guard's details</h2>
+<p class="note">Paste them exactly as the bot gave them. Check that the wallet and the spending ceiling below are what you expect. The guard id can be checked independently: see "Setup trust" in the project's docs.</p>
+<textarea id="details" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder='{"version":"mint-guard-v2","guard":"0x…","encryptionPublicKey":"0x04…","owner":"0x…","chainId":4663, …}'></textarea>
+<div id="detailsStatus" class="status"></div>
+
+<h2>2. Your WL wallet's private key</h2>
+<p class="note">The private key of the wallet that holds your allowlist spot: 64 hex characters, with or without 0x. Seed phrases aren't accepted here.</p>
+<input id="key" type="password" spellcheck="false" autocomplete="off" autocapitalize="off">
+<div id="keyStatus" class="status"></div>
+
+<button id="encrypt" disabled>Encrypt</button>
+<div id="encryptStatus" class="status"></div>
+
+<div id="result" hidden>
+  <h2>3. Send this encrypted blob to the bot</h2>
+  <p class="note">It can't be opened without your guard's exact code and our Lit account, and your guard only uses it for mints you sign for. Your key has been cleared from this page.</p>
+  <textarea id="blob" readonly spellcheck="false"></textarea>
+  <button id="copy">Copy</button>
+  <div id="copyStatus" class="status"></div>
+</div>
+
+<script>__ETHERS__</script>
+<script id="logic">
+// ---- page logic (tested by test/encrypt-page.test.mjs) ------------------------
+// Must make blobs exactly like src/keywrap.mjs: the v2 guard opens them.
+"use strict";
+var PAGE = {
+  KEY_WRAP_INFO: "mint-guard key wrap v1",
+  VERSIONS: ["mint-guard-v2"],
+  CHAINS: { 46630: "Robinhood Chain testnet", 4663: "Robinhood Chain mainnet" },
+};
+
+// Browsers only offer encryption on a saved file or a secure page. Checked
+// before a key can be typed.
+function canEncrypt(c) {
+  return !!(c && c.subtle && typeof c.subtle.encrypt === "function" && typeof c.getRandomValues === "function");
+}
+
+// Reads the guard details the bot gives (the guard's "address" answer).
+function readGuardDetails(text) {
+  var d;
+  try {
+    d = JSON.parse(String(text).trim());
+  } catch (err) {
+    throw new Error("These aren't valid guard details. Paste them exactly as the bot gave them.");
+  }
+  if (!d || typeof d !== "object" || Array.isArray(d)) throw new Error("These aren't valid guard details.");
+  if (PAGE.VERSIONS.indexOf(d.version) === -1) throw new Error("These details are for a different guard version (this page is for mint-guard-v2).");
+  if (!Object.prototype.hasOwnProperty.call(PAGE.CHAINS, String(d.chainId))) throw new Error("These details are for an unknown chain.");
+  if (typeof d.guard !== "string" || !ethers.utils.isAddress(d.guard)) throw new Error("The guard id is missing or malformed.");
+  if (typeof d.owner !== "string" || !ethers.utils.isAddress(d.owner)) throw new Error("The wallet (owner) is missing or malformed.");
+  if (typeof d.vault !== "string" || !ethers.utils.isAddress(d.vault)) throw new Error("The vault is missing or malformed.");
+  if (typeof d.maxSpendWei !== "string" || !/^[1-9][0-9]{0,30}$/.test(d.maxSpendWei)) throw new Error("The spending ceiling is missing or malformed.");
+  if (typeof d.encryptionPublicKey !== "string" || !/^0x04[0-9a-fA-F]{128}$/.test(d.encryptionPublicKey)) throw new Error("The guard's encryption key is missing or malformed.");
+  var keyAddress;
+  try {
+    keyAddress = ethers.utils.computeAddress(d.encryptionPublicKey);
+  } catch (err) {
+    throw new Error("The guard's encryption key is not a valid key.");
+  }
+  if (keyAddress !== ethers.utils.getAddress(d.guard)) throw new Error("The guard id doesn't match its encryption key: these details were changed or mistyped.");
+  return {
+    version: d.version,
+    chainId: Number(d.chainId),
+    chainName: PAGE.CHAINS[String(d.chainId)],
+    guard: ethers.utils.getAddress(d.guard),
+    owner: ethers.utils.getAddress(d.owner),
+    vault: ethers.utils.getAddress(d.vault),
+    maxSpendWei: d.maxSpendWei,
+    maxSpendEth: ethers.utils.formatEther(d.maxSpendWei),
+    encryptionPublicKey: d.encryptionPublicKey,
+  };
+}
+
+// Turns pasted text into a wallet. Only a raw private key is accepted.
+function walletFromKey(text) {
+  var k = String(text).trim();
+  if (!/^(0x)?[0-9a-fA-F]{64}$/.test(k)) throw new Error("That doesn't look like a private key (64 hex characters, with or without 0x).");
+  try {
+    return new ethers.Wallet(k.slice(0, 2) === "0x" ? k : "0x" + k);
+  } catch (err) {
+    throw new Error("That isn't a valid private key.");
+  }
+}
+
+// The inner layer (same scheme as src/keywrap.mjs).
+async function wrapForGuard(details, wallet) {
+  if (wallet.address !== details.owner) {
+    throw new Error("This key belongs to " + wallet.address + ", but the guard was built for " + details.owner + ". Use the key of the wallet that holds your WL spot.");
+  }
+  var oneTime = new ethers.utils.SigningKey(ethers.utils.randomBytes(32));
+  var shared = oneTime.computeSharedSecret(details.encryptionPublicKey);
+  var epk = oneTime.publicKey;
+  var iv = ethers.utils.randomBytes(12);
+  var ikm = await crypto.subtle.importKey("raw", ethers.utils.arrayify(shared), "HKDF", false, ["deriveKey"]);
+  var aes = await crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: ethers.utils.arrayify(epk), info: ethers.utils.toUtf8Bytes(PAGE.KEY_WRAP_INFO) },
+    ikm,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt"]
+  );
+  var aad = ethers.utils.toUtf8Bytes("mint-guard v1|" + details.chainId + "|" + details.owner);
+  var keyBytes = ethers.utils.arrayify(wallet.privateKey);
+  var ct;
+  try {
+    ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv, additionalData: aad, tagLength: 128 }, aes, keyBytes);
+  } finally {
+    keyBytes.fill(0);
+  }
+  return { v: 1, epk: epk, iv: ethers.utils.hexlify(iv), ct: ethers.utils.hexlify(new Uint8Array(ct)) };
+}
+</script>
+<script id="ui">
+// ---- wiring (text only: nothing typed is ever put into the page as HTML) ------
+"use strict";
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var details = null;
+  var wallet = null;
+  function say(el, text, good) {
+    el.textContent = text;
+    el.className = "status " + (good === true ? "ok" : good === false ? "bad" : "");
+  }
+  function refresh() {
+    $("encrypt").disabled = !(details && wallet && wallet.address === details.owner);
+  }
+  if (!canEncrypt(window.crypto)) {
+    say($("support"), "✗ This browser can't encrypt on this page, so the boxes are turned off. Save this file on your computer and open it in Chrome with File > Open File.", false);
+    $("details").disabled = true;
+    $("key").disabled = true;
+    return;
+  }
+  $("details").addEventListener("input", function () {
+    details = null;
+    var text = $("details").value;
+    if (!text.trim()) { say($("detailsStatus"), ""); refresh(); return; }
+    try {
+      details = readGuardDetails(text);
+      say($("detailsStatus"), "✓ " + details.chainName + "\nGuard id: " + details.guard + "\nYour WL wallet: " + details.owner +
+        "\nSpending ceiling: at most " + details.maxSpendEth + " ETH on NFTs per mint\nVault: " + details.vault, true);
+    } catch (err) {
+      say($("detailsStatus"), "✗ " + err.message, false);
+    }
+    $("key").dispatchEvent(new Event("input"));
+  });
+  $("key").addEventListener("input", function () {
+    wallet = null;
+    var text = $("key").value;
+    if (!text.trim()) { say($("keyStatus"), ""); refresh(); return; }
+    try {
+      wallet = walletFromKey(text);
+      if (details && wallet.address !== details.owner) say($("keyStatus"), "✗ This key belongs to " + wallet.address + ", not to " + details.owner + ".", false);
+      else say($("keyStatus"), "✓ This key belongs to " + wallet.address + (details ? ", the wallet your guard was built for." : "."), details ? true : undefined);
+    } catch (err) {
+      say($("keyStatus"), "✗ " + err.message, false);
+    }
+    refresh();
+  });
+  $("encrypt").addEventListener("click", async function () {
+    $("encrypt").disabled = true;
+    try {
+      var blob = await wrapForGuard(details, wallet);
+      $("key").value = "";
+      wallet = null;
+      say($("keyStatus"), "Key cleared from this page.");
+      $("blob").value = JSON.stringify(blob);
+      $("result").hidden = false;
+      say($("encryptStatus"), "✓ Encrypted for guard " + details.guard + " (" + details.chainName + ").", true);
+    } catch (err) {
+      say($("encryptStatus"), "✗ " + err.message, false);
+      refresh();
+    }
+  });
+  $("copy").addEventListener("click", function () {
+    $("blob").select();
+    var done = function () { say($("copyStatus"), "✓ Copied. Paste it to the bot.", true); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText($("blob").value).then(done, function () { say($("copyStatus"), "Select the text above and copy it."); });
+    else say($("copyStatus"), "Select the text above and copy it.");
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,46 @@
+# Milestone 7: runs the bot, and starts it again after a crash or a reboot.
+# `npm run server -- copy` installs this file.
+
+[Unit]
+Description=Mint Guard Telegram bot (testnet)
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=mint-guard
+Group=mint-guard
+WorkingDirectory=/var/lib/mint-guard
+EnvironmentFile=/etc/mint-guard/settings
+ExecStart=/usr/local/bin/node --disable-warning=ExperimentalWarning /opt/mint-guard/app/scripts/bot.mjs
+Restart=always
+RestartSec=10
+
+# Each secret is decrypted for this service only, into memory.
+LoadCredentialEncrypted=TELEGRAM_BOT_TOKEN:/etc/mint-guard/secrets/TELEGRAM_BOT_TOKEN.cred
+LoadCredentialEncrypted=LIT_USAGE_KEY:/etc/mint-guard/secrets/LIT_USAGE_KEY.cred
+LoadCredentialEncrypted=ALLOWED_TELEGRAM_IDS:/etc/mint-guard/secrets/ALLOWED_TELEGRAM_IDS.cred
+LoadCredentialEncrypted=RPC_URL_TESTNET:/etc/mint-guard/secrets/RPC_URL_TESTNET.cred
+
+# Stopping: the bot finishes a running mint first (a guard run takes up to 3 minutes).
+KillMode=mixed
+TimeoutStopSec=300
+
+# The bot may write to its own data folder and nowhere else, and gets no rights.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mint-guard
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

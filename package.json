@@ -1,0 +1,65 @@
+{
+  "name": "mint-guard",
+  "version": "0.1.0",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE",
+  "description": "Telegram NFT mint bot for Robinhood Chain where the wallet key stays inside Lit Protocol (Chipotle). Unaudited.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "test": "node --test",
+    "cid": "node scripts/cid.mjs",
+    "lit:add-action": "node scripts/lit-add-action.mjs",
+    "chain": "node --env-file=.env scripts/check-chain.mjs",
+    "probe:sign": "node --env-file=.env scripts/probe-sign.mjs",
+    "probe:send": "node --env-file=.env scripts/send-raw.mjs",
+    "probe:crypto": "node --env-file=.env scripts/cryptoprobe.mjs",
+    "page:build": "node scripts/encrypt-page-build.mjs",
+    "guard2:build": "node --env-file=.env scripts/guard2-build.mjs",
+    "guard2:address": "node --env-file=.env scripts/guard2-address.mjs",
+    "guard:verify": "node --env-file=.env scripts/guard-verify.mjs",
+    "guard2:key": "node --env-file=.env scripts/guard2-key.mjs",
+    "guard2:fund": "node --env-file=.env scripts/guard2-fund.mjs",
+    "guard2:refusals": "node --env-file=.env scripts/guard2-refusals.mjs",
+    "guard2:rehearse": "node --env-file=.env scripts/guard2-rehearse.mjs",
+    "telegram:token": "node scripts/telegram-token.mjs",
+    "telegram:allow": "node --env-file=.env scripts/telegram-allow.mjs",
+    "bot:link": "node scripts/bot-link.mjs",
+    "bot": "node scripts/bot.mjs",
+    "drop:check": "node --env-file=.env scripts/drop-check.mjs",
+    "mint:results": "node scripts/mint-results.mjs",
+    "testdrop:stage": "node --env-file=.env scripts/testdrop-stage.mjs",
+    "server": "node scripts/server.mjs",
+    "drop:inspect": "node --env-file=.env scripts/inspect-drop.mjs",
+    "opensea:key": "node scripts/opensea-key.mjs",
+    "opensea:save-key": "node scripts/opensea-key.mjs --save",
+    "opensea:check-key": "node scripts/opensea-key.mjs --check",
+    "opensea:drops": "node --env-file=.env scripts/opensea-drops.mjs",
+    "opensea:drop": "node --env-file=.env scripts/opensea-drop.mjs",
+    "speedtest": "node --env-file=.env scripts/speedtest.mjs",
+    "clocktest": "node --env-file=.env scripts/clocktest.mjs",
+    "landingtest": "node --env-file=.env scripts/landingtest.mjs",
+    "testnet:owner": "node --env-file=.env scripts/testnet-owner.mjs",
+    "guard:build": "node --env-file=.env scripts/guard-build.mjs",
+    "guard:address": "node --env-file=.env scripts/guard-address.mjs",
+    "guard:fund": "node --env-file=.env scripts/guard-fund.mjs",
+    "testdrop:deploy": "node --env-file=.env scripts/testdrop-deploy.mjs",
+    "guard:refusals": "node --env-file=.env scripts/guard-refusals.mjs",
+    "guard:rehearse": "node --env-file=.env scripts/guard-rehearse.mjs",
+    "guard:deliver": "node --env-file=.env scripts/guard-deliver.mjs",
+    "guard:withdraw": "node --env-file=.env scripts/guard-withdraw.mjs"
+  },
+  "dependencies": {
+    "ethers": "5.8.0"
+  },
+  "overrides": {
+    "ws": "8.23.0",
+    "bn.js": "5.2.5",
+    "tmp": "0.2.7"
+  },
+  "devDependencies": {
+    "solc": "0.8.39"
+  }
+}
